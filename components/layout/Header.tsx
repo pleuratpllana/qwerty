@@ -2,7 +2,7 @@ import Link from "next/link";
 import AccountControl from "@/components/auth/AccountControl";
 import BrandMark from "@/components/ui/BrandMark";
 
-export default function Header() {
+export default function Header({ onRegister }: { onRegister: () => void }) {
   return (
     <header className="site-header">
       <Link
@@ -13,7 +13,7 @@ export default function Header() {
         <BrandMark />
         Qwerty
       </Link>
-      <AccountControl />
+      <AccountControl onRegister={onRegister} />
     </header>
   );
 }

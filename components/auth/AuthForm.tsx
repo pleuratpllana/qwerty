@@ -10,9 +10,13 @@ import { rememberSession } from "@/lib/supabase/browser";
 
 type AuthMode = "sign-in" | "sign-up";
 
-export default function AuthForm({ configurationError }: { configurationError: string }) {
+export default function AuthForm({ configurationError, initialMode = "sign-in", showGuestOption = true }: {
+  configurationError: string;
+  initialMode?: AuthMode;
+  showGuestOption?: boolean;
+}) {
   const { client } = useAuth();
-  const [mode, setMode] = useState<AuthMode>("sign-in");
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -150,9 +154,9 @@ export default function AuthForm({ configurationError }: { configurationError: s
           </svg>
           Continue with Google
         </Button>
-        <Button className="auth-guest" onClick={continueAsGuest} disabled={busy || !client}>
+        {showGuestOption && <Button className="auth-guest" onClick={continueAsGuest} disabled={busy || !client}>
           Continue as Guest <ArrowRight className="auth-guest-arrow" aria-hidden="true" />
-        </Button>
+        </Button>}
       </div>
     </Panel>
   );

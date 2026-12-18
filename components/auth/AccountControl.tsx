@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
+import Button from "@/components/ui/Button";
 import ProfileDropdown from "@/components/auth/ProfileDropdown";
 import { notify } from "@/lib/notifications";
 
-export default function AccountControl() {
+export default function AccountControl({ onRegister }: { onRegister: () => void }) {
   const { session, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
   const user = session?.user;
@@ -35,7 +36,10 @@ export default function AccountControl() {
 
   if (isGuest) {
     return (
-      <div className="account-control guest-account-control">Viewing as Guest</div>
+      <div className="account-control guest-account-control">
+        <span>Viewing as Guest</span>
+        <Button className="guest-register" onClick={onRegister}>Register</Button>
+      </div>
     );
   }
 
