@@ -305,6 +305,20 @@
     color: var(--button-hover-ink);
   }
   .button-control:disabled { cursor: not-allowed; }
+  .button-text {
+    --button-hover-surface: transparent;
+    --button-hover-ink: var(--color-ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    border: 0;
+    padding: var(--space-2) var(--space-4);
+    background: transparent;
+    color: var(--color-muted);
+    font-size: var(--type-small);
+    font-weight: var(--weight-button);
+  }
   .button-primary, .button-secondary, .button-danger {
     border-radius: var(--control-radius);
     padding: var(--space-2) var(--space-4);
@@ -773,11 +787,6 @@
   }
   .profile-summary { border-bottom: var(--border-width) solid var(--color-line); padding: var(--space-2) var(--space-2) var(--space-3); }
   .profile-signout { width: 100%; margin-top: var(--space-1); border-radius: var(--radius-card); padding: var(--space-2); color: var(--color-muted); font-size: var(--type-small); }
-  .auth-guest {
-    color: var(--color-muted);
-    cursor: pointer;
-  }
-  .auth-guest:hover { color: var(--color-ink); }
 
   .auth-panel {
     display: grid;
@@ -866,7 +875,7 @@
     color: var(--color-on-accent);
   }
   .auth-alternatives { display: grid; gap: var(--space-2); }
-  .auth-secondary, .auth-guest {
+  .auth-secondary {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -876,7 +885,7 @@
     font-weight: var(--weight-button);
   }
   .auth-secondary { border: var(--border-width) solid var(--control-border); border-radius: var(--control-radius); background: var(--control-surface); color: var(--color-ink); }
-  .auth-guest { justify-self: center; --button-hover-surface: transparent; }
+  .auth-guest { justify-self: center; }
   .auth-guest-arrow {
     width: var(--quiet-icon-size);
     height: var(--quiet-icon-size);
@@ -1043,19 +1052,12 @@
   left: 0;
   top: 50%;
   transform: translateY(-50%);
-  --button-hover-surface: transparent;
-  --button-hover-ink: var(--color-ink);
-  padding: 0;
-  color: var(--color-muted);
-  font-size: var(--type-label);
-  text-decoration: underline;
-  text-underline-offset: .2em;
 }
 .registration-dialog .auth-panel { width: 100%; border: 0; padding: 0; }
 .registration-close { display: flex; margin: 0 0 var(--space-3) auto; padding: var(--space-1); color: var(--color-muted); }
 .registration-close svg { width: var(--space-5); height: var(--space-5); }
 @media (width < 761px) {
-  .quota-reset-time { font-size: var(--type-label); }
+  .quota-note { font-size: var(--type-label); }
 }
 @media (pointer: coarse) {
   .guest-register, .registration-close { min-height: 44px; }

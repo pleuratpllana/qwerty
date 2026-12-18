@@ -37,7 +37,7 @@ export default function AccountControl({ onRegister }: { onRegister: () => void 
   if (isGuest) {
     return (
       <>
-        <Button className="guest-register" onClick={onRegister}>Register</Button>
+        <Button variant="text" className="guest-register" onClick={onRegister}>Register</Button>
         <div className="account-control guest-account-control">Viewing as Guest</div>
       </>
     );

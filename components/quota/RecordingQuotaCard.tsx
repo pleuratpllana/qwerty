@@ -35,7 +35,7 @@ export default function RecordingQuotaCard({ quota, isGuest, loading, error, onR
         </Panel>
       </div>
       <p className="quota-note">
-        <span className="quota-reset-time"><QuotaResetTime /></span>{isGuest && " Guest conversations are temporary and are cleared when you sign out."}
+        <QuotaResetTime />{isGuest && " Guest conversations are temporary and are cleared when you sign out."}
       </p>
     </section>
   );

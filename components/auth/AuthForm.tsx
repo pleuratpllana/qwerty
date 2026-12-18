@@ -154,7 +154,7 @@ export default function AuthForm({ configurationError, initialMode = "sign-in", 
           </svg>
           Continue with Google
         </Button>
-        {showGuestOption && <Button className="auth-guest" onClick={continueAsGuest} disabled={busy || !client}>
+        {showGuestOption && <Button variant="text" className="auth-guest" onClick={continueAsGuest} disabled={busy || !client}>
           Continue as Guest <ArrowRight className="auth-guest-arrow" aria-hidden="true" />
         </Button>}
       </div>
