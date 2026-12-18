@@ -3,7 +3,20 @@
 import { useEffect, useState } from "react";
 import { notify } from "@/lib/notifications";
 
-export type MicrophonePermission = "prompt" | "requesting" | "granted" | "denied" | "unavailable";
+export type MicrophonePermission = "prompt" | "remembered" | "requesting" | "granted" | "denied" | "unavailable";
+
+const permissionPreference = "qwerty.microphone.enabled";
+
+function wasEnabled() {
+  try { return localStorage.getItem(permissionPreference) === "true"; } catch { return false; }
+}
+
+function rememberEnabled(enabled: boolean) {
+  try {
+    if (enabled) localStorage.setItem(permissionPreference, "true");
+    else localStorage.removeItem(permissionPreference);
+  } catch { /* Storage may be unavailable in private browsing. */ }
+}
 
 export function microphoneErrorMessage(cause: unknown) {
   if (cause instanceof DOMException) {
@@ -32,11 +45,17 @@ export function useMicrophonePermission() {
       void Promise.resolve().then(() => { if (active) setPermission("unavailable"); });
       return () => { active = false; };
     }
+    void Promise.resolve().then(() => {
+      if (active && wasEnabled()) setPermission("remembered");
+    });
     if (navigator.permissions?.query) {
       void navigator.permissions.query({ name: "microphone" as PermissionName }).then((status) => {
         if (!active) return;
         result = status;
-        const update = () => setPermission(status.state === "prompt" ? "prompt" : status.state);
+        const update = () => {
+          if (status.state === "denied") rememberEnabled(false);
+          setPermission(status.state === "prompt" ? (wasEnabled() ? "remembered" : "prompt") : status.state);
+        };
         update();
         status.addEventListener("change", update);
         removeListener = () => status.removeEventListener("change", update);
@@ -53,9 +72,11 @@ export function useMicrophonePermission() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      rememberEnabled(true);
       setPermission("granted");
       return stream;
     } catch (cause) {
+      if (cause instanceof DOMException && (cause.name === "NotAllowedError" || cause.name === "SecurityError")) rememberEnabled(false);
       setPermission(cause instanceof DOMException && (cause.name === "NotAllowedError" || cause.name === "SecurityError")
         ? "denied" : "unavailable");
       throw cause;

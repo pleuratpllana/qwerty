@@ -45,7 +45,7 @@ export default function MicrophonePanel({
   onEnableMicrophone,
 }: MicrophonePanelProps) {
   const coarsePointer = useSyncExternalStore(subscribeCoarsePointer, isCoarsePointer, serverPointer);
-  const needsPermission = coarsePointer && permission !== "granted";
+  const needsPermission = coarsePointer && permission !== "granted" && permission !== "remembered";
   const pressActive = useRef(false);
   const activePointerId = useRef<number | null>(null);
   const activeKey = useRef<string | null>(null);
@@ -157,7 +157,7 @@ export default function MicrophonePanel({
         <div className="microphone-visual-heading">
           <h2 className="panel-title"><Mic aria-hidden="true" />Microphone</h2>
           <StatusPill className="microphone-status">
-            {status !== "idle" ? status : permission === "granted" ? "Ready" : permission === "requesting" ? "Requesting" : permission === "denied" ? "Blocked" : permission === "unavailable" ? "Unavailable" : "Permission needed"}
+            {status !== "idle" ? status : permission === "granted" ? "Ready" : permission === "remembered" ? "Previously enabled" : permission === "requesting" ? "Requesting" : permission === "denied" ? "Blocked" : permission === "unavailable" ? "Unavailable" : "Permission needed"}
           </StatusPill>
         </div>
         <div
@@ -176,7 +176,7 @@ export default function MicrophonePanel({
               : permission === "unavailable" ? "Microphone recording is unavailable on this device."
                 : permission === "requesting" ? "Waiting for microphone permission…"
                   : "Enable your microphone to start speaking."
-            : status === "idle" ? "Press and hold to speak." : LABELS[status]}
+            : status === "idle" ? (permission === "remembered" ? "Press and hold to speak. Your browser may ask for access." : "Press and hold to speak.") : LABELS[status]}
         </p>
         {needsPermission ? (
           <button type="button" className="microphone-button microphone-enable"
