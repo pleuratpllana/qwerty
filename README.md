@@ -92,12 +92,3 @@ Other route handlers provide the current allowance, list and delete conversation
 ## Deployment
 
 Deploy as a Next.js application on a platform that supports the App Router and server route handlers. Configure the environment variables above in the deployment environment, build with `npm run build`, and serve with `npm run start` or the platform's Next.js runtime. Update Supabase authentication redirect settings for the deployed origin. Verify microphone capture, sign-in, guest access, saved conversations and playback on the deployed URL. A static-only export cannot run the API routes.
-## Rights and disclaimer
-
-© 2026 ByteGrad Sp. z o.o. All rights reserved.
-
-Publishing this repository grants no additional rights or licenses to ByteGrad’s code or materials. No rights may be inferred from this demo beyond those provided by applicable law or [GitHub’s Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users). Third-party software and services remain subject to their own terms.
-
-ByteGrad provides this demo “as is,” without warranties of any kind, including any guarantee of accuracy, security, availability, or fitness for a particular purpose. You are responsible for reviewing and testing the code and for any third-party charges you incur.
-
-To the fullest extent permitted by law, ByteGrad Sp. z o.o. disclaims liability for losses or damages arising from using or relying on this demo, including data loss, security incidents, and unexpected API charges. Nothing in this notice limits rights or liabilities that cannot legally be excluded.
