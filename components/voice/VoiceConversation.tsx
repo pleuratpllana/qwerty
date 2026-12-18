@@ -18,6 +18,9 @@ export default function VoiceConversation({ session }: { session: Session }) {
           disabled={!voice.quota || voice.quotaError || voice.quota.remaining <= 0 || voice.isLoadingConversation}
           onPressStart={voice.startListening}
           onPressEnd={voice.stopListening}
+          onPressCancel={voice.cancelListening}
+          permission={voice.microphonePermission}
+          onEnableMicrophone={voice.enableMicrophone}
         />
         <ConversationPanel
           messages={voice.messages}

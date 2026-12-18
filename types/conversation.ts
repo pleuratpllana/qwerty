@@ -25,4 +25,4 @@ export type RecordingQuota = {
   is_guest: boolean;
 };
 
-export type ConversationStatus = "idle" | "listening" | "thinking" | "speaking";
+export type ConversationStatus = "idle" | "listening" | "thinking" | "generating" | "speaking";

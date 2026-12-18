@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { notify } from "@/lib/notifications";
+import { useMicrophonePermission, microphoneErrorMessage } from "@/hooks/useMicrophonePermission";
+import { useProgressiveSpeech } from "@/hooks/useProgressiveSpeech";
+import { readTalkStream, type TalkResult } from "@/lib/talk-stream";
 import type {
   ConversationMessage,
   ConversationDisplayMessage,
@@ -19,23 +22,6 @@ type ConversationResponse = {
 
 function authHeaders(session: Session) {
   return { Authorization: `Bearer ${session.access_token}` };
-}
-
-function microphoneErrorMessage(cause: unknown) {
-  if (cause instanceof DOMException) {
-    switch (cause.name) {
-      case "NotAllowedError":
-      case "SecurityError":
-        return "Microphone access was denied. Allow it in your browser’s site settings, then try again.";
-      case "NotFoundError":
-      case "DevicesNotFoundError":
-        return "No microphone was found. Connect a microphone, then try again.";
-      case "NotReadableError":
-      case "TrackStartError":
-        return "Your microphone is unavailable. Close other apps using it, then try again.";
-    }
-  }
-  return "Could not access your microphone. Check your microphone and browser settings, then try again.";
 }
 
 function voiceRequestError(status: number, message?: string) {
@@ -55,6 +41,10 @@ export function useVoiceConversation(session: Session) {
   const identityKey = `${user.id}:${isGuest ? "guest" : "account"}`;
   const [status, setStatus] = useState<ConversationStatus>("idle");
   const [messages, setMessages] = useState<ConversationDisplayMessage[]>([]);
+  const [draft, setDraft] = useState<{ question: string; answer: string } | null>(null);
+  const microphone = useMicrophonePermission();
+  const progressive = useProgressiveSpeech();
+  const talkRequest = useRef<AbortController | null>(null);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [quota, setQuota] = useState<RecordingQuota | null>(null);
@@ -124,6 +114,7 @@ export function useVoiceConversation(session: Session) {
   }, [session]);
 
   useEffect(() => () => {
+    talkRequest.current?.abort();
     recordingRequested.current = false;
     recordingAttempt.current += 1;
     const mic = recorder.current;
@@ -239,7 +230,7 @@ export function useVoiceConversation(session: Session) {
   }
 
   async function startListening() {
-    if (recordingRequested.current || status === "listening" || status === "thinking") return;
+    if (recordingRequested.current || status === "listening" || status === "thinking" || status === "generating") return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       return notify.error("Microphone recording is not supported in this browser.");
     }
@@ -248,6 +239,11 @@ export function useVoiceConversation(session: Session) {
       notify.warning("You have used today's recording allowance. It resets at midnight UTC.");
       return;
     }
+    talkRequest.current?.abort();
+    talkRequest.current = null;
+    progressive.stop();
+    progressive.prepare();
+    setDraft(null);
     recordingRequested.current = true;
     const attempt = ++recordingAttempt.current;
     player.current?.pause();
@@ -255,8 +251,7 @@ export function useVoiceConversation(session: Session) {
     playerObjectUrl.current = null;
 
     let microphoneError: unknown;
-    const stream = await navigator.mediaDevices
-      .getUserMedia({ audio: true })
+    const stream = await microphone.getStream()
       .catch((cause: unknown) => {
         microphoneError = cause;
         return null;
@@ -317,6 +312,7 @@ export function useVoiceConversation(session: Session) {
 
   function stopListening() {
     if (!recordingRequested.current) return;
+    progressive.prepare();
     recordingRequested.current = false;
     recordingAttempt.current += 1;
 
@@ -329,6 +325,20 @@ export function useVoiceConversation(session: Session) {
 
     setStatus("thinking");
     currentRecorder.stop();
+  }
+
+  function cancelListening() {
+    if (!recordingRequested.current) return;
+    recordingRequested.current = false;
+    recordingAttempt.current++;
+    const mic = recorder.current;
+    recorder.current = null;
+    if (mic) {
+      mic.onstop = null;
+      if (mic.state !== "inactive") mic.stop();
+      mic.stream.getTracks().forEach((track) => track.stop());
+    }
+    setStatus("idle");
   }
 
   async function playSpeech(audioSrc: string, manageStatus = true) {
@@ -355,7 +365,11 @@ export function useVoiceConversation(session: Session) {
   }
 
   async function replaySpeech(audioSrc: string) {
-    const manageStatus = status !== "listening" && status !== "thinking";
+    if (talkRequest.current) {
+      notify.info("Wait for the current reply to finish before replaying another.");
+      return;
+    }
+    const manageStatus = status !== "listening" && status !== "thinking" && status !== "generating";
     try {
       await playSpeech(audioSrc, manageStatus);
     } catch {
@@ -373,74 +387,103 @@ export function useVoiceConversation(session: Session) {
       form.append("history", JSON.stringify(history));
     }
 
+    const controller = new AbortController();
+    talkRequest.current = controller;
     let receivedQuota = false;
+    let scheduledAudio = false;
+    let playbackFailed = false;
+    let result: TalkResult | undefined;
+    function updateQuota(value: unknown) {
+      if (!value || typeof value !== "object") return;
+      receivedQuota = true;
+      quotaRequest.current++;
+      setQuota(value as RecordingQuota);
+      setQuotaError(false);
+      setQuotaLoading(false);
+    }
     try {
       const response = await fetch("/api/talk", {
         method: "POST",
-        headers: authHeaders(session),
+        headers: { ...authHeaders(session), Accept: "application/x-ndjson" },
         body: form,
+        signal: controller.signal,
       });
-      const data = await response.json();
-      if (data.quota) {
-        receivedQuota = true;
-        quotaRequest.current++;
-        setQuota(data.quota as RecordingQuota);
-        setQuotaError(false);
-        setQuotaLoading(false);
-      }
       if (!response.ok) {
-        const allowanceNote = data.quota?.allowed === true
-          ? " This attempt used one recording from today’s allowance."
-          : "";
-        throw new Error(voiceRequestError(response.status, data.error) + allowanceNote);
+        const data = await response.json();
+        updateQuota(data.quota);
+        throw new Error(voiceRequestError(response.status, data.error));
       }
-
-      const turn: ConversationDisplayMessage[] = [
-        { role: "user", content: data.question },
-      ];
-      const audioSrc = data.speech
-        ? `data:audio/wav;base64,${data.speech}`
-        : undefined;
-      if (data.answer) {
-        turn.push({
-          role: "assistant",
-          content: data.answer,
-          audioSrc: data.recordingId
-            ? `/api/recordings/${data.recordingId}/audio`
-            : audioSrc,
-          recordingId: data.recordingId,
+      if (response.headers.get("content-type")?.includes("application/x-ndjson")) {
+        await readTalkStream(response, async (event) => {
+          if (controller.signal.aborted) return;
+          if (event.type === "question") setDraft({ question: event.question, answer: "" });
+          if (event.type === "text") {
+            if (!scheduledAudio) setStatus("generating");
+            setDraft((previous) => previous ? { ...previous, answer: previous.answer + event.text } : previous);
+          }
+          if (event.type === "audio") {
+            const played = await progressive.enqueue(event.speech);
+            if (played) {
+              scheduledAudio = true;
+              setStatus("speaking");
+            } else playbackFailed = true;
+          }
+          if (event.type === "done") result = event.result;
+          if (event.type === "error") {
+            updateQuota(event.quota);
+            const note = event.quota?.allowed ? " This attempt used one recording from today’s allowance." : "";
+            throw new Error(voiceRequestError(event.status, event.error) + note);
+          }
         });
+      } else {
+        result = await response.json() as TalkResult;
       }
+      if (!result) throw new Error("The response ended before it was saved. Please try again.");
+      const data: TalkResult = result;
+      updateQuota(data.quota);
+      const audioSrc = data.speech ? "data:audio/wav;base64," + data.speech : undefined;
+      const turn: ConversationDisplayMessage[] = [{ role: "user", content: data.question }];
+      if (data.answer) turn.push({
+        role: "assistant",
+        content: data.answer,
+        audioSrc: data.recordingId ? "/api/recordings/" + data.recordingId + "/audio" : audioSrc,
+        recordingId: data.recordingId,
+      });
+      setDraft(null);
       setMessages((previous) => [...previous, ...turn]);
-
       if (data.conversationId) {
         setActiveConversationId(data.conversationId);
         if (!isGuest) void loadConversationList().catch(() => notify.warning("Your reply is ready, but the conversation list could not be refreshed."));
       }
-
-      if (!audioSrc) {
-        setStatus("idle");
-        return;
+      if (scheduledAudio) {
+        await progressive.finish();
+        if (playbackFailed) notify.info("Some audio could not play. Use the replay button to hear the full reply.");
+      } else if (audioSrc) {
+        try {
+          await playSpeech(audioSrc);
+          return;
+        } catch {
+          notify.info("Your reply is ready. Use the replay button to hear it.");
+        }
       }
-
-      try {
-        await playSpeech(audioSrc);
-      } catch {
-        notify.info("Your reply is ready. Use the replay button to hear it.");
-        setStatus("idle");
-      }
+      if (talkRequest.current === controller) setStatus("idle");
     } catch (cause) {
+      if (controller.signal.aborted) return;
+      progressive.stop();
+      setDraft(null);
       if (!receivedQuota) void refreshQuota().catch(() => {});
       notify.error(cause instanceof TypeError
         ? "Could not reach Qwerty. Your allowance may have been used. Check your connection before recording again."
         : cause instanceof Error ? cause.message : "Could not process your recording. Please try again.");
       setStatus("idle");
+    } finally {
+      if (talkRequest.current === controller) talkRequest.current = null;
     }
   }
 
   return {
     status,
-    messages,
+    messages: draft ? [...messages, { role: "user" as const, content: draft.question }, ...(draft.answer ? [{ role: "assistant" as const, content: draft.answer }] : [])] : messages,
     conversations,
     activeConversationId,
     isLoadingConversation,
@@ -453,8 +496,11 @@ export function useVoiceConversation(session: Session) {
     selectConversation,
     deleteConversation,
     deleteRecording,
+    microphonePermission: microphone.permission,
+    enableMicrophone: microphone.enableMicrophone,
     startListening,
     stopListening,
+    cancelListening,
     replaySpeech,
   };
 }

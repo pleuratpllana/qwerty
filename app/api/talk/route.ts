@@ -2,6 +2,7 @@ import {
   askLLM,
   speechToText,
   textToSpeech,
+  streamSpokenReply,
 } from "@/lib/assemblyai";
 import { getAuthenticatedSupabase } from "@/lib/supabase/server";
 import type { ConversationMessage, RecordingQuota } from "@/types/conversation";
@@ -37,7 +38,7 @@ function extensionForAudio(type: string) {
   return extensions[normalized] ?? "bin";
 }
 
-export async function POST(request: Request) {
+async function processTalk(request: Request, emit?: (event: Record<string, unknown>) => void, signal = request.signal) {
   const identity = await getAuthenticatedSupabase(request);
   if (!identity) {
     return Response.json({ error: "Your session expired. Sign in or continue as a guest again." }, { status: 401 });
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "You have used today's recording allowance. It resets at midnight UTC.", quota }, { status: 429 });
     }
 
-    const question = await speechToText(audio);
+    const question = await speechToText(audio, signal);
     if (!question) {
       return Response.json({ error: "Try speaking again.", quota }, { status: 400 });
     }
@@ -102,9 +103,14 @@ export async function POST(request: Request) {
       history = [];
     }
 
-    const answer = await askLLM([...history, { role: "user", content: question }]);
-    const speech = await textToSpeech(answer);
+    emit?.({ type: "question", question });
+    const context: ConversationMessage[] = [...history, { role: "user", content: question }];
+    const reply = emit
+      ? await streamSpokenReply(context, (text) => emit({ type: "text", text }), (speech) => emit({ type: "audio", speech }), signal)
+      : await askLLM(context, signal).then(async (answer) => ({ answer, speech: await textToSpeech(answer, signal) }));
+    const { answer, speech } = reply;
 
+    signal.throwIfAborted();
     if (isGuest) {
       return Response.json({ question, answer, speech, quota });
     }
@@ -133,12 +139,14 @@ export async function POST(request: Request) {
       .upload(inputPath, inputBytes, { contentType: audioType, upsert: false });
     if (inputUploadError) throw inputUploadError;
     uploadedPaths.push(inputPath);
+    signal.throwIfAborted();
 
     const { error: outputUploadError } = await supabase.storage
       .from(STORAGE_BUCKET)
       .upload(outputPath, outputBytes, { contentType: "audio/wav", upsert: false });
     if (outputUploadError) throw outputUploadError;
     uploadedPaths.push(outputPath);
+    signal.throwIfAborted();
 
     const { error: recordingError } = await supabase.from("recordings").insert({
       id: recordingId,
@@ -170,4 +178,46 @@ export async function POST(request: Request) {
       ...(quota ? { quota } : {}),
     }, { status: 502 });
   }
+}
+
+
+export async function POST(request: Request) {
+  if (!request.headers.get("accept")?.includes("application/x-ndjson")) {
+    return processTalk(request);
+  }
+
+  const abort = new AbortController();
+  const onAbort = () => abort.abort();
+  request.signal.addEventListener("abort", onAbort, { once: true });
+  const encoder = new TextEncoder();
+  let closed = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const emit = (event: Record<string, unknown>) => {
+        if (!closed && !abort.signal.aborted) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+      };
+      void (async () => {
+        try {
+          const response = await processTalk(request, emit, abort.signal);
+          const result = await response.json();
+          if (response.ok) emit({ type: "done", result });
+          else emit({ type: "error", status: response.status, ...result });
+        } catch {
+          emit({ type: "error", status: 502, error: "Could not process your recording. Please try again." });
+        } finally {
+          request.signal.removeEventListener("abort", onAbort);
+          if (!closed) {
+            closed = true;
+            controller.close();
+          }
+        }
+      })();
+    },
+    cancel() {
+      closed = true;
+      abort.abort();
+      request.signal.removeEventListener("abort", onAbort);
+    },
+  });
+  return new Response(body, { headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" } });
 }

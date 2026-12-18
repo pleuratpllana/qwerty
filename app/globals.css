@@ -1023,3 +1023,16 @@
   }
 }
 
+
+@media (width < 761px) {
+  .microphone-visual { height: clamp(140px, 36vw, var(--visual-height-compact)); }
+  .conversation-panel { height: clamp(300px, 48dvh, 460px); }
+}
+
+@media (pointer: coarse) {
+  .microphone-controls { flex-wrap: wrap; }
+  .microphone-button, .microphone-button[data-recording="true"] { min-height: 48px; }
+  .microphone-button[data-recording="true"] { width: 48px; min-width: 48px; height: 48px; }
+  .microphone-enable { touch-action: manipulation; }
+}
+
